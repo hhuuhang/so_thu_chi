@@ -97,4 +97,110 @@ class DatabaseHelper {
     final db = await database;
     return db.delete('transactions', where: 'id = ?', whereArgs: [id]);
   }
+
+  Future<int> clearAllTransactions() async {
+    final db = await database;
+    return db.delete('transactions');
+  }
+
+  Future<List<mymodel.Transaction>> getTransactionsBetween(
+    DateTime start,
+    DateTime end,
+  ) async {
+    final db = await database;
+    final startIso = DateTime(start.year, start.month, start.day, 0, 0, 0)
+        .toIso8601String();
+    final endIso = DateTime(end.year, end.month, end.day, 23, 59, 59, 999)
+        .toIso8601String();
+
+    final maps = await db.query(
+      'transactions',
+      where: 'date >= ? AND date <= ?',
+      whereArgs: [startIso, endIso],
+      orderBy: 'date DESC',
+    );
+
+    return List.generate(
+      maps.length,
+      (index) => mymodel.Transaction.fromMap(maps[index]),
+    );
+  }
+
+  Future<List<int>> getYearsWithData() async {
+    final db = await database;
+    final maps = await db.query('transactions', columns: ['date']);
+    final currentYear = DateTime.now().year;
+    if (maps.isEmpty) {
+      return [currentYear];
+    }
+
+    final years = <int>{currentYear};
+    for (final map in maps) {
+      final dateStr = map['date'] as String?;
+      if (dateStr != null) {
+        final parsed = DateTime.tryParse(dateStr);
+        if (parsed != null) {
+          years.add(parsed.year);
+        }
+      }
+    }
+
+    final sorted = years.toList()..sort();
+    return sorted;
+  }
+
+  Future<({int inserted, int skipped, int total})> insertTransactionsBatch(
+    List<mymodel.Transaction> transactions, {
+    bool replaceAll = false,
+  }) async {
+    final db = await database;
+
+    return await db.transaction((txn) async {
+      if (replaceAll) {
+        await txn.delete('transactions');
+      }
+
+      final existingSignatures = <String>{};
+      if (!replaceAll) {
+        final existing = await txn.query('transactions');
+        for (final map in existing) {
+          final tx = mymodel.Transaction.fromMap(map);
+          existingSignatures.add(_signature(tx));
+        }
+      }
+
+      int inserted = 0;
+      int skipped = 0;
+      final batch = txn.batch();
+
+      for (final tx in transactions) {
+        final sig = _signature(tx);
+        if (!replaceAll && existingSignatures.contains(sig)) {
+          skipped++;
+          continue;
+        }
+
+        existingSignatures.add(sig);
+        batch.insert('transactions', {
+          'title': tx.title,
+          'amount': tx.amount,
+          'date': tx.date.toIso8601String(),
+          'type': tx.type,
+          'category': tx.category,
+        });
+        inserted++;
+      }
+
+      await batch.commit(noResult: true);
+      return (
+        inserted: inserted,
+        skipped: skipped,
+        total: transactions.length,
+      );
+    });
+  }
+
+  static String _signature(mymodel.Transaction tx) {
+    return '${tx.title.trim()}|${tx.amount}|${tx.date.toIso8601String()}|${tx.type}|${tx.category}';
+  }
 }

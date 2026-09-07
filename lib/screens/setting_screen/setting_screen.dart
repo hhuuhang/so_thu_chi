@@ -1,10 +1,17 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:easy_localization/easy_localization.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../providers/theme_provider.dart';
+import '../../services/backup_service.dart';
 import '../../theme/app_colors.dart';
+import 'backup_options_sheet.dart';
+import 'restore_dialog.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -38,6 +45,57 @@ class _SettingsScreenState extends State<SettingsScreen> {
     await prefs.setString('langCode', langCode);
   }
 
+  Future<void> _handleRestoreBackup(BuildContext context) async {
+    try {
+      final result = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['json'],
+      );
+
+      if (result == null || result.files.isEmpty) {
+        return;
+      }
+
+      final file = result.files.single;
+      String jsonString;
+      if (file.bytes != null) {
+        jsonString = utf8.decode(file.bytes!);
+      } else if (file.path != null) {
+        jsonString = await File(file.path!).readAsString();
+      } else {
+        throw Exception('Không thể đọc dữ liệu từ file đã chọn.');
+      }
+
+      final backupService = BackupService();
+      final payload = backupService.parseBackupJson(jsonString);
+
+      if (!context.mounted) return;
+
+      final restoreResult = await RestoreDialog.show(context, payload);
+      if (restoreResult != null && context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: const Color(0xFF2E7D32),
+            content: Text(
+              'restoreSuccessDesc'.tr(args: [
+                '${restoreResult.inserted}',
+                '${restoreResult.skipped}',
+              ]),
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: Colors.red.shade700,
+          content: Text('Lỗi khôi phục: $e'),
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
@@ -63,6 +121,31 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 _buildDivider(colors),
                 // Language selector
                 _buildLanguageTile(colors),
+              ],
+            ),
+            const SizedBox(height: 28),
+
+            // ── Section: Data & Backup ──────────────────────────
+            _buildSectionTitle('settingsData'.tr(), colors),
+            const SizedBox(height: 10),
+            _buildSettingsCard(
+              colors: colors,
+              children: [
+                _buildActionTile(
+                  colors: colors,
+                  icon: Icons.cloud_upload_outlined,
+                  title: 'backupData'.tr(),
+                  subtitle: 'backupDataSubtitle'.tr(),
+                  onTap: () => BackupOptionsSheet.show(context),
+                ),
+                _buildDivider(colors),
+                _buildActionTile(
+                  colors: colors,
+                  icon: Icons.cloud_download_outlined,
+                  title: 'restoreData'.tr(),
+                  subtitle: 'restoreDataSubtitle'.tr(),
+                  onTap: () => _handleRestoreBackup(context),
+                ),
               ],
             ),
             const SizedBox(height: 28),
@@ -416,6 +499,58 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           trailing,
         ],
+      ),
+    );
+  }
+
+  // ── Action Tile (clickable) ──────────────────────────────────
+  Widget _buildActionTile({
+    required ColorScheme colors,
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(16),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+        child: Row(
+          children: [
+            Icon(icon, color: colors.settingsIcon, size: 22),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      color: colors.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: colors.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Icon(
+              Icons.chevron_right_rounded,
+              color: colors.textTertiary,
+              size: 22,
+            ),
+          ],
+        ),
       ),
     );
   }
