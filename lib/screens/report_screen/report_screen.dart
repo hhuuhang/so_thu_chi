@@ -375,14 +375,6 @@ class _ReportScreenState extends State<ReportScreen> {
           children: [
             Expanded(
               child: _SummaryCard(
-                label: 'reportExpense'.tr(),
-                value: _formatSignedAmount(context, -_controller.expense),
-                valueColor: colors.expenseColor,
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: _SummaryCard(
                 label: 'reportIncome'.tr(),
                 value: _formatSignedAmount(
                   context,
@@ -390,6 +382,14 @@ class _ReportScreenState extends State<ReportScreen> {
                   alwaysShowSign: true,
                 ),
                 valueColor: colors.incomeAccent,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _SummaryCard(
+                label: 'reportExpense'.tr(),
+                value: _formatSignedAmount(context, -_controller.expense),
+                valueColor: colors.expenseColor,
               ),
             ),
           ],
@@ -424,18 +424,6 @@ class _ReportScreenState extends State<ReportScreen> {
         children: [
           Expanded(
             child: _BreakdownTab(
-              label: 'reportExpense'.tr(),
-              isSelected: _controller.activeType == ReportCategoryType.expense,
-              onTap: () {
-                setState(() {
-                  _touchedSectionIndex = -1;
-                });
-                _controller.setActiveType(ReportCategoryType.expense);
-              },
-            ),
-          ),
-          Expanded(
-            child: _BreakdownTab(
               label: 'reportIncome'.tr(),
               isSelected: _controller.activeType == ReportCategoryType.income,
               onTap: () {
@@ -443,6 +431,18 @@ class _ReportScreenState extends State<ReportScreen> {
                   _touchedSectionIndex = -1;
                 });
                 _controller.setActiveType(ReportCategoryType.income);
+              },
+            ),
+          ),
+          Expanded(
+            child: _BreakdownTab(
+              label: 'reportExpense'.tr(),
+              isSelected: _controller.activeType == ReportCategoryType.expense,
+              onTap: () {
+                setState(() {
+                  _touchedSectionIndex = -1;
+                });
+                _controller.setActiveType(ReportCategoryType.expense);
               },
             ),
           ),

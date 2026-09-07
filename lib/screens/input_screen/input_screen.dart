@@ -58,6 +58,7 @@ class InputScreen extends StatelessWidget {
     return GestureDetector(
       onTap: () => controller.setCurrentType(type),
       child: Container(
+        alignment: Alignment.center,
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
         decoration: BoxDecoration(
           color: isSelected ? colors.inputTabSelectedBg : Colors.transparent,
@@ -66,6 +67,7 @@ class InputScreen extends StatelessWidget {
         ),
         child: Text(
           label,
+          textAlign: TextAlign.center,
           style: TextStyle(
             color: isSelected
                 ? colors.inputTabSelectedText
