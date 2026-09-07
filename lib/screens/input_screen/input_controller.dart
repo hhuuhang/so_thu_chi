@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../theme/app_colors.dart';
@@ -248,6 +250,7 @@ class _SuccessToastState extends State<_SuccessToast>
   late final AnimationController _ctrl;
   late final Animation<double> _opacity;
   late final Animation<Offset> _slide;
+  Timer? _dismissTimer;
 
   @override
   void initState() {
@@ -266,7 +269,7 @@ class _SuccessToastState extends State<_SuccessToast>
     _ctrl.forward();
 
     // Auto dismiss after 2.2 s
-    Future.delayed(const Duration(milliseconds: 2200), _dismiss);
+    _dismissTimer = Timer(const Duration(milliseconds: 2200), _dismiss);
   }
 
   Future<void> _dismiss() async {
@@ -277,6 +280,7 @@ class _SuccessToastState extends State<_SuccessToast>
 
   @override
   void dispose() {
+    _dismissTimer?.cancel();
     _ctrl.dispose();
     super.dispose();
   }
@@ -316,7 +320,7 @@ class _SuccessToastState extends State<_SuccessToast>
                       offset: const Offset(0, 8),
                     ),
                     BoxShadow(
-                      color: const Color(0xFF34C759).withOpacity(0.15),
+                      color: const Color(0xFF34C759).withValues(alpha: 0.15),
                       blurRadius: 20,
                       offset: const Offset(0, 4),
                     ),
@@ -329,7 +333,7 @@ class _SuccessToastState extends State<_SuccessToast>
                       width: 42,
                       height: 42,
                       decoration: BoxDecoration(
-                        color: const Color(0xFF34C759).withOpacity(0.15),
+                        color: const Color(0xFF34C759).withValues(alpha: 0.15),
                         shape: BoxShape.circle,
                       ),
                       child: const Icon(

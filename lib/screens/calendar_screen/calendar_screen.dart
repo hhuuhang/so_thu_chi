@@ -159,7 +159,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
     final balance = _balanceForDay(day);
     final baseAmountColor = _amountColor(balance, colors);
     final amountColor = isOutside
-        ? baseAmountColor.withOpacity(0.55)
+        ? baseAmountColor.withValues(alpha: 0.55)
         : baseAmountColor;
     final borderColor = isSelected
         ? Colors.blue.shade300
@@ -169,9 +169,9 @@ class _CalendarScreenState extends State<CalendarScreen> {
                 ? colors.calendarOutsideBorder
                 : colors.calendarNormalBorder;
     final backgroundColor = isSelected
-        ? Colors.blue.withOpacity(0.18)
+        ? Colors.blue.withValues(alpha: 0.18)
         : isToday
-            ? Colors.lightBlue.withOpacity(0.1)
+            ? Colors.lightBlue.withValues(alpha: 0.1)
             : isOutside
                 ? colors.calendarOutsideBg
                 : colors.calendarNormalBg;
@@ -197,7 +197,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
         ? colors.primary
         : colors.textSecondary;
     final lunarTextColor = isOutside
-        ? baseLunarColor.withOpacity(0.55)
+        ? baseLunarColor.withValues(alpha: 0.55)
         : baseLunarColor;
     final lunarFontWeight = day.day == 1 ? FontWeight.w700 : FontWeight.w500;
 
@@ -293,7 +293,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
           color: colors.cardBg,
           borderRadius: BorderRadius.circular(14),
           border: Border.all(
-            color: amountColor.withOpacity(0.18),
+            color: amountColor.withValues(alpha: 0.18),
           ),
         ),
         child: Row(
@@ -303,7 +303,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
               width: 40,
               height: 40,
               decoration: BoxDecoration(
-                color: amountColor.withOpacity(0.14),
+                color: amountColor.withValues(alpha: 0.14),
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Icon(

@@ -41,9 +41,11 @@ void main() {
       await tester.pump();
 
       expect(savedTitles, ['']);
-      expect(find.byType(SnackBar), findsOneWidget);
+      expect(find.text('Thành công'), findsOneWidget);
       expect(controller.amountController.text, '0');
       expect(controller.titleController.text, isEmpty);
+
+      await tester.pumpAndSettle();
     },
   );
 }

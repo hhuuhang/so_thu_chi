@@ -141,7 +141,7 @@ class _ReportScreenState extends State<ReportScreen> {
                           width: 46,
                           height: 46,
                           decoration: BoxDecoration(
-                            color: accentColor.withOpacity(0.16),
+                            color: accentColor.withValues(alpha: 0.16),
                             borderRadius: BorderRadius.circular(14),
                           ),
                           child: Icon(

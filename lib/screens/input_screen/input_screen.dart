@@ -23,7 +23,7 @@ class InputScreen extends StatelessWidget {
     final buttonColor = colors.numpadButtonBg;
     // When pressed, blend a little bit of the primary color with the button bg
     final pressedColor = Color.alphaBlend(
-      primaryColor.withOpacity(0.3),
+      primaryColor.withValues(alpha: 0.3),
       colors.numpadButtonBg,
     );
 
@@ -107,7 +107,7 @@ class InputScreen extends StatelessWidget {
           child: Container(
             decoration: BoxDecoration(
               color: isSelected
-                  ? categoryColor.withOpacity(0.2)
+                  ? categoryColor.withValues(alpha: 0.2)
                   : colors.inputCategoryBg,
               borderRadius: BorderRadius.circular(10),
               border: Border.all(
@@ -124,7 +124,7 @@ class InputScreen extends StatelessWidget {
                   icon,
                   color: isSelected
                       ? categoryColor
-                      : categoryColor.withOpacity(0.7),
+                      : categoryColor.withValues(alpha: 0.7),
                   size: 28,
                 ),
                 const SizedBox(height: 4),
@@ -134,7 +134,7 @@ class InputScreen extends StatelessWidget {
                   style: TextStyle(
                     color: isSelected
                         ? categoryColor
-                        : categoryColor.withOpacity(0.7),
+                        : categoryColor.withValues(alpha: 0.7),
                     fontSize: 12,
                   ),
                 ),
@@ -344,7 +344,7 @@ class InputScreen extends StatelessWidget {
                           WidgetStateProperty.all(colors.confirmButtonText),
                       elevation: WidgetStateProperty.all(4),
                       shadowColor: WidgetStateProperty.all(
-                        colors.confirmButtonBg.withOpacity(0.4),
+                        colors.confirmButtonBg.withValues(alpha: 0.4),
                       ),
                     ),
                     onPressed: () => controller.addTransaction(context),
