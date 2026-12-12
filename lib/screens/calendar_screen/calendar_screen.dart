@@ -1,4 +1,7 @@
-import 'package:flutter/material.dart';
+// table_calendar 3.3 still requires Flutter's Material ancestor for InkWell.
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart' as flutter show Material, MaterialType;
+import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import 'package:table_calendar/table_calendar.dart';
@@ -499,7 +502,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
                 builder: (context, constraints) {
                   final rowHeight = constraints.maxWidth / 7;
 
-                  return TableCalendar<Transaction>(
+                  final calendar = TableCalendar<Transaction>(
                     firstDay: DateTime.utc(2000, 1, 1),
                     lastDay: DateTime.utc(3000, 1, 1),
                     focusedDay: _focusedDay,
@@ -593,6 +596,10 @@ class _CalendarScreenState extends State<CalendarScreen> {
                         _focusedDay = _normalizeDay(focusedDay);
                       });
                     },
+                  );
+                  return flutter.Material(
+                    type: flutter.MaterialType.transparency,
+                    child: calendar,
                   );
                 },
               ),

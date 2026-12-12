@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 class Transaction {
   const Transaction({
     this.id,
+    this.uuid,
     required this.title,
     required this.amount,
     required this.date,
@@ -11,6 +12,7 @@ class Transaction {
   });
 
   final int? id;
+  final String? uuid;
   final String title;
   final double amount;
   final DateTime date;
@@ -22,6 +24,7 @@ class Transaction {
   Map<String, dynamic> toMap() {
     return {
       'id': id,
+      if (uuid != null) 'uuid': uuid,
       'title': title,
       'amount': amount,
       'date': date.toIso8601String(),
@@ -35,6 +38,7 @@ class Transaction {
 
     return Transaction(
       id: map['id'] as int?,
+      uuid: map['uuid'] as String?,
       title: map['title'] as String? ?? '',
       amount: (map['amount'] as num?)?.toDouble() ?? 0,
       date: DateTime.parse(map['date'] as String),
@@ -55,6 +59,7 @@ class Transaction {
   }) {
     return Transaction(
       id: id ?? this.id,
+      uuid: uuid,
       title: title ?? this.title,
       amount: amount ?? this.amount,
       date: date ?? this.date,

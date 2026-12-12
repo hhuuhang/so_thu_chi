@@ -1,19 +1,29 @@
+import 'dart:io';
+
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as path;
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../database/database_helper.dart';
 import '../../services/backup_service.dart';
 import '../../theme/app_colors.dart';
+import 'backup_ui.dart';
 
 class BackupOptionsSheet extends StatefulWidget {
-  const BackupOptionsSheet({super.key});
+  const BackupOptionsSheet({super.key, this.transfer = false});
+  final bool transfer;
 
-  static Future<void> show(BuildContext context) {
+  static Future<void> show(BuildContext context, {bool transfer = false}) {
     return showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => const BackupOptionsSheet(),
+      useSafeArea: true,
+      builder: (_) =>
+          SingleChildScrollView(child: BackupOptionsSheet(transfer: transfer)),
     );
   }
 
@@ -34,13 +44,14 @@ class _BackupOptionsSheetState extends State<BackupOptionsSheet> {
   int _monthYear = DateTime.now().year;
   int _selectedMonth = DateTime.now().month;
 
-  DateTime _customStartDate =
-      DateTime.now().subtract(const Duration(days: 30));
+  DateTime _customStartDate = DateTime.now().subtract(const Duration(days: 30));
   DateTime _customEndDate = DateTime.now();
 
   int _matchingCount = 0;
   bool _isLoadingCount = true;
   bool _isExporting = false;
+  String? _error;
+  int _request = 0;
 
   @override
   void initState() {
@@ -49,7 +60,18 @@ class _BackupOptionsSheetState extends State<BackupOptionsSheet> {
   }
 
   Future<void> _loadInitialData() async {
-    final years = await _dbHelper.getYearsWithData();
+    final List<int> years;
+    try {
+      years = await _dbHelper.getYearsWithData();
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = backupError(e);
+          _isLoadingCount = false;
+        });
+      }
+      return;
+    }
     if (mounted) {
       setState(() {
         _availableYears = years;
@@ -79,14 +101,25 @@ class _BackupOptionsSheetState extends State<BackupOptionsSheet> {
       _isLoadingCount = true;
     });
 
-    final filter = _buildCurrentFilter();
-    final transactions = await _backupService.getFilteredTransactions(filter);
-
-    if (mounted) {
-      setState(() {
-        _matchingCount = transactions.length;
-        _isLoadingCount = false;
-      });
+    final request = ++_request;
+    try {
+      final count = await _dbHelper
+          .countTransactions(_buildCurrentFilter().getDateBounds());
+      if (mounted && request == _request) {
+        setState(() {
+          _error = null;
+          _matchingCount = count;
+          _isLoadingCount = false;
+        });
+      }
+    } catch (e) {
+      if (mounted && request == _request) {
+        setState(() {
+          _matchingCount = 0;
+          _error = backupError(e);
+          _isLoadingCount = false;
+        });
+      }
     }
   }
 
@@ -100,8 +133,8 @@ class _BackupOptionsSheetState extends State<BackupOptionsSheet> {
       firstDate: DateTime(1997),
       lastDate: DateTime(2101),
       helpText: 'backupSelectRange'.tr(),
-      cancelText: 'Hủy',
-      confirmText: 'Xác nhận',
+      cancelText: 'actionCancel'.tr(),
+      confirmText: 'actionContinue'.tr(),
       builder: (context, child) {
         return Theme(
           data: Theme.of(context),
@@ -110,7 +143,7 @@ class _BackupOptionsSheetState extends State<BackupOptionsSheet> {
       },
     );
 
-    if (picked != null) {
+    if (mounted && picked != null) {
       setState(() {
         _customStartDate = picked.start;
         _customEndDate = picked.end;
@@ -119,51 +152,45 @@ class _BackupOptionsSheetState extends State<BackupOptionsSheet> {
     }
   }
 
-  Future<void> _performBackup() async {
+  Future<void> _performBackup({required bool share}) async {
     if (_isExporting) return;
-
+    final password = await PasswordDialog.ask(context, creating: true);
+    if (!mounted || password == null) return;
     setState(() {
       _isExporting = true;
+      _error = null;
     });
-
     try {
-      final filter = _buildCurrentFilter();
-      final transactions = await _backupService.getFilteredTransactions(filter);
-
-      if (transactions.isEmpty) {
+      final bytes = await _backupService.exportFile(
+          _buildCurrentFilter(), currentSettings(context), password);
+      if (!mounted) return;
+      final stamp = DateFormat('yyyyMMdd_HHmmss', 'en').format(DateTime.now());
+      final name = 'SoThuChi_$stamp.stcbackup';
+      if (share) {
+        final directory = await getTemporaryDirectory();
+        final file = await File(path.join(directory.path, name))
+            .writeAsBytes(bytes, flush: true);
         if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Không có giao dịch nào trong khoảng thời gian đã chọn.'),
-          ),
-        );
-        setState(() {
-          _isExporting = false;
-        });
-        return;
+        final box = context.findRenderObject() as RenderBox;
+        final result = await SharePlus.instance.share(ShareParams(
+          files: [XFile(file.path, mimeType: 'application/octet-stream')],
+          sharePositionOrigin: box.localToGlobal(Offset.zero) & box.size,
+        ));
+        if (result.status == ShareResultStatus.dismissed) return;
+      } else {
+        final saved = await FilePicker.saveFile(fileName: name, bytes: bytes);
+        if (saved == null) return;
       }
-
-      final jsonString = _backupService.createJson(transactions, filter);
-      final file = await _backupService.writeBackupToFile(jsonString, filter);
-
       if (!mounted) return;
-      Navigator.of(context).pop(); // Close sheet
-
-      await _backupService.shareBackupFile(
-        file,
-        description: 'Sao lưu Sổ Thu Chi (${filter.getDisplayDescription()})',
-      );
+      if (!share) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('backupSaved'.tr())));
+      }
+      Navigator.pop(context);
     } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Lỗi khi sao lưu: $e')),
-      );
+      if (mounted) setState(() => _error = backupError(e));
     } finally {
-      if (mounted) {
-        setState(() {
-          _isExporting = false;
-        });
-      }
+      if (mounted) setState(() => _isExporting = false);
     }
   }
 
@@ -172,210 +199,211 @@ class _BackupOptionsSheetState extends State<BackupOptionsSheet> {
     final colors = Theme.of(context).colorScheme;
     final isDark = colors.brightness == Brightness.dark;
 
-    return Container(
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF242426) : Colors.white,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      padding: EdgeInsets.only(
-        top: 12,
-        left: 20,
-        right: 20,
-        bottom: MediaQuery.of(context).viewInsets.bottom + 28,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // Drag handle
-          Center(
+    final disabled = _isLoadingCount || _isExporting || _matchingCount == 0;
+    return PopScope(
+        canPop: !_isExporting,
+        child: AbsorbPointer(
+            absorbing: _isExporting,
             child: Container(
-              width: 36,
-              height: 4,
-              margin: const EdgeInsets.only(bottom: 16),
               decoration: BoxDecoration(
-                color: colors.bottomSheetHandle,
-                borderRadius: BorderRadius.circular(2),
+                color: isDark ? const Color(0xFF242426) : Colors.white,
+                borderRadius:
+                    const BorderRadius.vertical(top: Radius.circular(24)),
               ),
-            ),
-          ),
-
-          // Header
-          Row(
-            children: [
-              Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(
-                  color: colors.primary.withValues(alpha: 0.12),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  Icons.cloud_upload_rounded,
-                  color: colors.primary,
-                  size: 24,
-                ),
+              padding: EdgeInsets.only(
+                top: 12,
+                left: 20,
+                right: 20,
+                bottom: MediaQuery.of(context).viewInsets.bottom + 28,
               ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'backupData'.tr(),
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700,
-                        color: colors.textPrimary,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // Drag handle
+                  Center(
+                    child: Container(
+                      width: 36,
+                      height: 4,
+                      margin: const EdgeInsets.only(bottom: 16),
+                      decoration: BoxDecoration(
+                        color: colors.bottomSheetHandle,
+                        borderRadius: BorderRadius.circular(2),
                       ),
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'backupDataSubtitle'.tr(),
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: colors.textSecondary,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              IconButton(
-                onPressed: () => Navigator.of(context).pop(),
-                icon: Icon(Icons.close_rounded, color: colors.textSecondary),
-              ),
-            ],
-          ),
-          const SizedBox(height: 20),
-
-          // Scope Choice Chips
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              _buildScopeChip(
-                scope: BackupScope.all,
-                label: 'backupScopeAll'.tr(),
-                colors: colors,
-              ),
-              _buildScopeChip(
-                scope: BackupScope.yearRange,
-                label: 'backupScopeYear'.tr(),
-                colors: colors,
-              ),
-              _buildScopeChip(
-                scope: BackupScope.month,
-                label: 'backupScopeMonth'.tr(),
-                colors: colors,
-              ),
-              _buildScopeChip(
-                scope: BackupScope.customRange,
-                label: 'backupScopeCustom'.tr(),
-                colors: colors,
-              ),
-            ],
-          ),
-          const SizedBox(height: 18),
-
-          // Scope specific controls
-          AnimatedSwitcher(
-            duration: const Duration(milliseconds: 200),
-            child: _buildScopeInputs(colors),
-          ),
-          const SizedBox(height: 20),
-
-          // Matching count card
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            decoration: BoxDecoration(
-              color: isDark
-                  ? Colors.white.withValues(alpha: 0.05)
-                  : Colors.grey.shade100,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: isDark
-                    ? Colors.white.withValues(alpha: 0.08)
-                    : Colors.grey.shade300,
-              ),
-            ),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.receipt_long_rounded,
-                  color: colors.primary,
-                  size: 20,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: _isLoadingCount
-                      ? Text(
-                          'Đang tính toán...',
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: colors.textSecondary,
-                          ),
-                        )
-                      : Text(
-                          'backupMatchingCount'.tr(args: ['$_matchingCount']),
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                            color: colors.textPrimary,
-                          ),
-                        ),
-                ),
-                if (_isLoadingCount)
-                  const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
                   ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 22),
 
-          // Action button
-          SizedBox(
-            height: 50,
-            child: ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: colors.confirmButtonBg,
-                foregroundColor: colors.confirmButtonText,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                elevation: 0,
-              ),
-              onPressed: _isExporting ? null : _performBackup,
-              child: _isExporting
-                  ? const SizedBox(
-                      width: 24,
-                      height: 24,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2.5,
-                        color: Colors.white,
+                  // Header
+                  Row(
+                    children: [
+                      Container(
+                        width: 42,
+                        height: 42,
+                        decoration: BoxDecoration(
+                          color: colors.primary.withValues(alpha: 0.12),
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(
+                          Icons.lock_outline,
+                          color: colors.primary,
+                          size: 24,
+                        ),
                       ),
-                    )
-                  : Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              (widget.transfer ? 'transferTitle' : 'backupData')
+                                  .tr(),
+                              style: TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w700,
+                                color: colors.textPrimary,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              (widget.transfer
+                                      ? 'transferSubtitle'
+                                      : 'backupDataSubtitle')
+                                  .tr(),
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: colors.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: () => Navigator.of(context).pop(),
+                        icon: Icon(Icons.close_rounded,
+                            color: colors.textSecondary),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 20),
+
+                  if (widget.transfer)
+                    Text('transferSteps'.tr(),
+                        style: Theme.of(context).textTheme.bodyMedium)
+                  else ...[
+                    // Scope Choice Chips
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
                       children: [
-                        const Icon(Icons.share_rounded, size: 20),
-                        const SizedBox(width: 8),
-                        Text(
-                          'backupCreateAndShare'.tr(),
-                          style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                          ),
+                        _buildScopeChip(
+                          scope: BackupScope.all,
+                          label: 'backupScopeAll'.tr(),
+                          colors: colors,
+                        ),
+                        _buildScopeChip(
+                          scope: BackupScope.yearRange,
+                          label: 'backupScopeYear'.tr(),
+                          colors: colors,
+                        ),
+                        _buildScopeChip(
+                          scope: BackupScope.month,
+                          label: 'backupScopeMonth'.tr(),
+                          colors: colors,
+                        ),
+                        _buildScopeChip(
+                          scope: BackupScope.customRange,
+                          label: 'backupScopeCustom'.tr(),
+                          colors: colors,
                         ),
                       ],
                     ),
-            ),
-          ),
-        ],
-      ),
-    );
+                    const SizedBox(height: 18),
+
+                    // Scope specific controls
+                    AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 200),
+                      child: _buildScopeInputs(colors),
+                    ),
+                    const SizedBox(height: 20),
+                  ],
+                  if (widget.transfer) const SizedBox(height: 20),
+                  // Matching count card
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 16, vertical: 12),
+                    decoration: BoxDecoration(
+                      color: isDark
+                          ? Colors.white.withValues(alpha: 0.05)
+                          : Colors.grey.shade100,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: isDark
+                            ? Colors.white.withValues(alpha: 0.08)
+                            : Colors.grey.shade300,
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.receipt_long_rounded,
+                          color: colors.primary,
+                          size: 20,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: _isLoadingCount
+                              ? Text(
+                                  'backupLoading'.tr(),
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    color: colors.textSecondary,
+                                  ),
+                                )
+                              : Text(
+                                  'backupMatchingCount'
+                                      .tr(args: ['$_matchingCount']),
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w600,
+                                    color: colors.textPrimary,
+                                  ),
+                                ),
+                        ),
+                        if (_isLoadingCount)
+                          const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 22),
+
+                  if (_error != null)
+                    Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: Text(_error!,
+                            style: TextStyle(color: colors.error))),
+                  if (_isExporting)
+                    const Center(child: CircularProgressIndicator())
+                  else ...[
+                    FilledButton.icon(
+                      onPressed:
+                          disabled ? null : () => _performBackup(share: false),
+                      icon: const Icon(Icons.lock_outline),
+                      label: Text('backupSave'.tr()),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed:
+                          disabled ? null : () => _performBackup(share: true),
+                      icon: const Icon(Icons.share_rounded),
+                      label: Text('backupCreateAndShare'.tr()),
+                    ),
+                  ],
+                ],
+              ),
+            )));
   }
 
   Widget _buildScopeChip({
@@ -483,7 +511,8 @@ class _BackupOptionsSheetState extends State<BackupOptionsSheet> {
                 ),
               ),
               const SizedBox(width: 16),
-              Icon(Icons.arrow_forward_rounded, color: colors.textTertiary, size: 20),
+              Icon(Icons.arrow_forward_rounded,
+                  color: colors.textTertiary, size: 20),
               const SizedBox(width: 16),
               Expanded(
                 child: Column(
@@ -573,7 +602,7 @@ class _BackupOptionsSheetState extends State<BackupOptionsSheet> {
                           return DropdownMenuItem<int>(
                             value: m,
                             child: Text(
-                              'Tháng $mStr',
+                              'backupMonthNumber'.tr(args: [mStr]),
                               style: TextStyle(
                                 color: colors.textPrimary,
                                 fontWeight: FontWeight.w600,
@@ -600,7 +629,7 @@ class _BackupOptionsSheetState extends State<BackupOptionsSheet> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Năm',
+                      'backupYear'.tr(),
                       style: TextStyle(
                         fontSize: 12,
                         color: colors.textSecondary,
@@ -670,7 +699,7 @@ class _BackupOptionsSheetState extends State<BackupOptionsSheet> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Khoảng ngày đã chọn',
+                        'backupScopeCustom'.tr(),
                         style: TextStyle(
                           fontSize: 12,
                           color: colors.textSecondary,

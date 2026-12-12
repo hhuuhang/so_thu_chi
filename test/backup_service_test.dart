@@ -56,6 +56,7 @@ void main() {
       final sampleTransactions = [
         Transaction(
           id: 1,
+          uuid: 'abcd0000-0000-4000-8000-000000000001',
           title: 'Tiền lương',
           amount: 15000000,
           date: DateTime(2026, 4, 1, 9, 0),
@@ -64,6 +65,7 @@ void main() {
         ),
         Transaction(
           id: 2,
+          uuid: 'abcd0000-0000-4000-8000-000000000002',
           title: 'Cà phê',
           amount: 45000,
           date: DateTime(2026, 4, 2, 8, 30),
@@ -73,7 +75,8 @@ void main() {
       ];
 
       final filter = BackupFilter.month(2026, 4);
-      final jsonString = service.createJson(sampleTransactions, filter);
+      final jsonString = service.createJson(sampleTransactions, filter,
+          settings: (language: 'vi', themeMode: 'dark'));
 
       expect(jsonString, contains('"appName": "so_thu_chi"'));
       expect(jsonString, contains('"count": 2'));

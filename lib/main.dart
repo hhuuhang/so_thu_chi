@@ -1,5 +1,5 @@
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:provider/provider.dart';
 
@@ -8,6 +8,7 @@ import 'screens/calendar_screen/calendar_screen.dart';
 import 'screens/input_screen/input_controller.dart';
 import 'screens/input_screen/input_screen.dart';
 import 'screens/report_screen/report_screen.dart';
+import 'screens/setting_screen/first_launch.dart';
 import 'screens/setting_screen/setting_screen.dart';
 import 'theme/app_theme.dart';
 
@@ -53,13 +54,16 @@ class MyApp extends StatelessWidget {
         return MaterialApp(
           title: 'So Thu Chi',
           debugShowCheckedModeBanner: false,
-          localizationsDelegates: context.localizationDelegates,
+          localizationsDelegates: [
+            ...GlobalMaterialLocalizations.delegates,
+            ...context.localizationDelegates,
+          ],
           supportedLocales: context.supportedLocales,
           locale: context.locale,
           theme: AppTheme.lightTheme,
           darkTheme: AppTheme.darkTheme,
           themeMode: themeProvider.themeMode,
-          home: const MainScreen(),
+          home: const FirstLaunch(child: MainScreen()),
         );
       },
     );

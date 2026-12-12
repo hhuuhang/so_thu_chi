@@ -1,317 +1,285 @@
-import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'dart:io';
 
+import 'package:easy_localization/easy_localization.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../database/database_helper.dart';
+import '../../providers/theme_provider.dart';
+import '../../services/backup_cipher.dart';
 import '../../services/backup_service.dart';
-import '../../theme/app_colors.dart';
+import '../input_screen/input_controller.dart';
+import 'backup_ui.dart';
 
 class RestoreDialog extends StatefulWidget {
-  const RestoreDialog({
-    super.key,
-    required this.payload,
-  });
+  const RestoreDialog({super.key, this.previous = false});
+  final bool previous;
 
-  final BackupPayload payload;
-
-  static Future<({int inserted, int skipped, int total})?> show(
-    BuildContext context,
-    BackupPayload payload,
-  ) {
-    return showDialog<({int inserted, int skipped, int total})>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => RestoreDialog(payload: payload),
-    );
-  }
+  static Future<bool> show(BuildContext context,
+          {bool previous = false}) async =>
+      await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => RestoreDialog(previous: previous),
+      ) ??
+      false;
 
   @override
   State<RestoreDialog> createState() => _RestoreDialogState();
 }
 
 class _RestoreDialogState extends State<RestoreDialog> {
-  final _backupService = BackupService();
-  bool _replaceAll = false;
-  bool _isRestoring = false;
+  final _service = BackupService();
+  BackupPayload? _payload;
+  BackupTotals? _current;
+  RestoreResult? _result;
+  String? _error;
+  bool _replace = false;
+  bool _applySettings = false;
+  bool _busy = true;
 
-  Future<void> _handleRestore() async {
-    setState(() {
-      _isRestoring = true;
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _load();
     });
+  }
 
+  Future<BackupPayload?> _pick() async {
+    // Custom extensions can be hidden by Android/iOS file type filters.
+    final picked = await FilePicker.pickFiles(type: FileType.any);
+    if (!mounted || picked == null) return null;
+    final file = picked.files.single;
+    if (file.size > BackupCipher.maxBytes) {
+      throw const FormatException('backupTooLarge');
+    }
+    final bytes = file.bytes ?? await File(file.path!).readAsBytes();
+    if (!mounted) return null;
+    if (!BackupCipher.isEncrypted(bytes)) return _service.readFile(bytes);
+    final password = await PasswordDialog.ask(context, creating: false);
+    if (password == null) return null;
+    return _service.readFile(bytes, password: password);
+  }
+
+  Future<void> _load() async {
     try {
-      final result = await _backupService.restorePayload(
-        widget.payload,
-        replaceAll: _replaceAll,
-      );
-
+      final payload =
+          widget.previous ? await _service.previousBackup() : await _pick();
       if (!mounted) return;
-      Navigator.of(context).pop(result);
-    } catch (e) {
+      if (payload == null) {
+        if (widget.previous) {
+          setState(() {
+            _error = 'restoreNoSnapshot'.tr();
+            _busy = false;
+          });
+        } else {
+          Navigator.pop(context, false);
+        }
+        return;
+      }
+      final current = BackupTotals.of(await DatabaseHelper().getTransactions());
       if (!mounted) return;
       setState(() {
-        _isRestoring = false;
+        _current = current;
+        _payload = payload;
+        _applySettings = current.count == 0 &&
+            payload.settings != null &&
+            payload.canReplace;
+        _busy = false;
       });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Lỗi khi khôi phục: $e')),
-      );
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = backupError(e);
+          _busy = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _restore() async {
+    if (_busy) return;
+    final payload = _payload!;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final RestoreResult result;
+    try {
+      result = await _service.restorePayload(payload,
+          replaceAll: _replace, currentSettings: currentSettings(context));
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = backupError(e);
+        });
+      }
+      return;
+    }
+    if (!mounted) return;
+    if (_replace) context.read<InputController>().resetToCreateMode();
+    // Preferences live outside SQLite. Never repeat a committed import on a settings failure.
+    String? warning;
+    if (_applySettings && payload.settings != null) {
+      try {
+        final settings = payload.settings!;
+        final theme = context.read<ThemeProvider>();
+        await context.setLocale(Locale(settings.language));
+        await theme.setThemeMode(ThemeMode.values.byName(settings.themeMode));
+        final prefs = await SharedPreferences.getInstance();
+        if (!await prefs.setString('langCode', settings.language)) {
+          throw StateError('preferences');
+        }
+      } catch (_) {
+        warning = 'restorePrefsError'.tr();
+      }
+    }
+    if (mounted) {
+      setState(() {
+        _result = result;
+        _error = warning;
+        _busy = false;
+      });
+    }
+  }
+
+  String _scope(BackupFilter? filter) {
+    if (filter == null) return 'restoreLegacy'.tr();
+    switch (filter.scope) {
+      case BackupScope.all:
+        return 'backupScopeAll'.tr();
+      case BackupScope.month:
+        return '${filter.month}/${filter.year}';
+      case BackupScope.yearRange:
+        return '${filter.startYear} – ${filter.endYear}';
+      case BackupScope.customRange:
+        return filter.getDisplayDescription();
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final payload = _payload;
+    final result = _result;
     final colors = Theme.of(context).colorScheme;
-    final isDark = colors.brightness == Brightness.dark;
-    final df = DateFormat('dd/MM/yyyy HH:mm');
-
-    return AlertDialog(
-      backgroundColor: isDark ? const Color(0xFF242426) : Colors.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      titlePadding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
-      contentPadding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-      actionsPadding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
-      title: Row(
-        children: [
-          Container(
-            width: 38,
-            height: 38,
-            decoration: BoxDecoration(
-              color: colors.primary.withValues(alpha: 0.12),
-              shape: BoxShape.circle,
-            ),
-            child: Icon(
-              Icons.restore_page_rounded,
-              color: colors.primary,
-              size: 22,
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              'restoreConfirmTitle'.tr(),
-              style: TextStyle(
-                fontSize: 17,
-                fontWeight: FontWeight.w700,
-                color: colors.textPrimary,
-              ),
-            ),
-          ),
-        ],
-      ),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // Backup summary info card
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: isDark
-                    ? Colors.white.withValues(alpha: 0.05)
-                    : Colors.grey.shade100,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                  color: isDark
-                      ? Colors.white.withValues(alpha: 0.08)
-                      : Colors.grey.shade300,
-                ),
-              ),
-              child: Column(
-                children: [
-                  _buildSummaryRow(
-                    label: 'Thời gian sao lưu',
-                    value: df.format(widget.payload.exportedAt),
-                    colors: colors,
-                  ),
-                  const SizedBox(height: 6),
-                  _buildSummaryRow(
-                    label: 'Phạm vi',
-                    value: widget.payload.scopeDescription,
-                    colors: colors,
-                  ),
-                  const SizedBox(height: 6),
-                  _buildSummaryRow(
-                    label: 'Số giao dịch',
-                    value: '${widget.payload.transactions.length}',
-                    colors: colors,
-                    isHighlight: true,
-                  ),
+    return PopScope(
+      canPop: !_busy && result == null,
+      child: AlertDialog(
+        scrollable: true,
+        title: Text((result != null
+                ? 'restoreSuccess'
+                : widget.previous
+                    ? 'restoreSnapshot'
+                    : 'restoreConfirmTitle')
+            .tr()),
+        content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (_busy) ...[
+                const LinearProgressIndicator(),
+                const SizedBox(height: 12),
+                Text('backupLoading'.tr()),
+              ] else if (result != null) ...[
+                Text('restoreSuccessDesc'
+                    .tr(args: ['${result.inserted}', '${result.skipped}'])),
+                if (result.conflicts > 0)
+                  Text('restoreConflicts'.tr(args: ['${result.conflicts}']),
+                      style: TextStyle(color: colors.error)),
+                _Summary('restoreAfter'.tr(), result.totals),
+                if (_replace) Text('restoreSnapshotSaved'.tr()),
+              ] else if (payload != null) ...[
+                if (payload.exportedAt != null)
+                  Text(DateFormat('dd/MM/yyyy HH:mm')
+                      .format(payload.exportedAt!.toLocal())),
+                _Summary(_scope(payload.filter), payload.totals),
+                if (_current!.count > 0) ...[
+                  _Summary('restoreCurrent'.tr(), _current!),
+                  if (!_replace) Text('restoreModeMergeDesc'.tr()),
+                  if (payload.canReplace)
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      controlAffinity: ListTileControlAffinity.leading,
+                      title: Text('restoreModeReplace'.tr(),
+                          style: TextStyle(color: colors.error)),
+                      value: _replace,
+                      onChanged: (v) => setState(() => _replace = v!),
+                    ),
+                  if (_replace)
+                    Text('restoreModeReplaceDesc'.tr(),
+                        style: TextStyle(color: colors.error)),
                 ],
-              ),
-            ),
-            const SizedBox(height: 16),
-
-            Text(
-              'Chọn chế độ khôi phục:',
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: colors.textPrimary,
-              ),
-            ),
-            const SizedBox(height: 10),
-
-            // Mode 1: Merge
-            _buildModeOption(
-              title: 'restoreModeMerge'.tr(),
-              subtitle: 'restoreModeMergeDesc'.tr(),
-              isSelected: !_replaceAll,
-              colors: colors,
-              onTap: () {
-                if (!_isRestoring) {
-                  setState(() => _replaceAll = false);
-                }
-              },
-            ),
-            const SizedBox(height: 8),
-
-            // Mode 2: Replace
-            _buildModeOption(
-              title: 'restoreModeReplace'.tr(),
-              subtitle: 'restoreModeReplaceDesc'.tr(),
-              isSelected: _replaceAll,
-              isWarning: true,
-              colors: colors,
-              onTap: () {
-                if (!_isRestoring) {
-                  setState(() => _replaceAll = true);
-                }
-              },
-            ),
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: _isRestoring ? null : () => Navigator.of(context).pop(),
-          child: Text(
-            'Hủy',
-            style: TextStyle(color: colors.textSecondary),
-          ),
-        ),
-        ElevatedButton(
-          style: ElevatedButton.styleFrom(
-            backgroundColor: _replaceAll ? colors.error : colors.confirmButtonBg,
-            foregroundColor: Colors.white,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-            ),
-            elevation: 0,
-          ),
-          onPressed: _isRestoring ? null : _handleRestore,
-          child: _isRestoring
-              ? const SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: Colors.white,
+                if (!payload.canReplace) Text('restoreMergeOnly'.tr()),
+                if (payload.version == 1) Text('restoreLegacyNote'.tr()),
+                if (payload.settings != null)
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    title: Text('restoreSettings'.tr()),
+                    value: _applySettings,
+                    onChanged: (v) => setState(() => _applySettings = v!),
                   ),
-                )
-              : const Text(
-                  'Xác nhận khôi phục',
-                  style: TextStyle(fontWeight: FontWeight.w700),
-                ),
-        ),
-      ],
+              ],
+              if (_error != null)
+                Text(_error!, style: TextStyle(color: colors.error)),
+            ]),
+        actions: _busy
+            ? null
+            : [
+                if (result == null)
+                  TextButton(
+                      onPressed: () => Navigator.pop(context, false),
+                      child: Text('actionCancel'.tr())),
+                if (result != null)
+                  FilledButton(
+                      onPressed: () => Navigator.pop(context, true),
+                      child: Text('actionDone'.tr()))
+                else if (payload != null)
+                  FilledButton(
+                    style: _replace
+                        ? FilledButton.styleFrom(backgroundColor: colors.error)
+                        : null,
+                    onPressed: _restore,
+                    child: Text(
+                        (_replace ? 'restoreModeReplace' : 'restoreData').tr()),
+                  ),
+              ],
+      ),
     );
   }
+}
 
-  Widget _buildSummaryRow({
-    required String label,
-    required String value,
-    required ColorScheme colors,
-    bool isHighlight = false,
-  }) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Text(
-          label,
-          style: TextStyle(fontSize: 13, color: colors.textSecondary),
-        ),
-        Text(
-          value,
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: isHighlight ? FontWeight.w700 : FontWeight.w500,
-            color: isHighlight ? colors.primary : colors.textPrimary,
-          ),
-        ),
-      ],
-    );
-  }
+class _Summary extends StatelessWidget {
+  const _Summary(this.title, this.totals);
+  final String title;
+  final BackupTotals totals;
 
-  Widget _buildModeOption({
-    required String title,
-    required String subtitle,
-    required bool isSelected,
-    required ColorScheme colors,
-    required VoidCallback onTap,
-    bool isWarning = false,
-  }) {
-    final borderColor = isSelected
-        ? (isWarning ? Colors.redAccent : colors.primary)
-        : (colors.brightness == Brightness.dark
-            ? Colors.white.withValues(alpha: 0.1)
-            : Colors.grey.shade300);
-
-    final bgColor = isSelected
-        ? (isWarning
-            ? Colors.red.withValues(alpha: 0.08)
-            : colors.primary.withValues(alpha: 0.08))
-        : Colors.transparent;
-
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: bgColor,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: borderColor, width: isSelected ? 1.5 : 1),
-        ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(
-              isSelected
-                  ? Icons.radio_button_checked_rounded
-                  : Icons.radio_button_off_rounded,
-              color: isSelected
-                  ? (isWarning ? Colors.redAccent : colors.primary)
-                  : colors.textTertiary,
-              size: 20,
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                      color: isWarning && isSelected
-                          ? Colors.redAccent
-                          : colors.textPrimary,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    subtitle,
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: colors.textSecondary,
-                      height: 1.3,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
+  @override
+  Widget build(BuildContext context) {
+    final money =
+        NumberFormat.currency(locale: 'vi_VN', symbol: '₫', decimalDigits: 2)
+          ..minimumFractionDigits = 0;
+    return Card(
+      margin: const EdgeInsets.symmetric(vertical: 10),
+      child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title, style: Theme.of(context).textTheme.titleSmall),
+              Text('${totals.count} ${'reportTransactionsLabel'.tr()}'),
+              for (final entry in {
+                'income': totals.income,
+                'expense': totals.expense,
+                'balance': totals.balance
+              }.entries)
+                Text('${entry.key.tr()}  ${money.format(entry.value)}'),
+            ],
+          )),
     );
   }
 }

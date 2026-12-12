@@ -1,32 +1,32 @@
 import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
+import 'package:uuid/uuid.dart';
 
 import '../models/transaction.dart' as mymodel;
 
 class DatabaseHelper {
-  DatabaseHelper._internal();
+  DatabaseHelper._internal() : _path = null;
+  DatabaseHelper.atPath(this._path);
+  final String? _path;
 
   static final DatabaseHelper _instance = DatabaseHelper._internal();
   factory DatabaseHelper() => _instance;
 
-  static Database? _database;
+  Future<Database>? _opening;
   static const _defaultCategory = 'Khác';
 
-  Future<Database> get database async {
-    if (_database != null) {
-      return _database!;
-    }
-
-    _database = await _initDatabase();
-    return _database!;
-  }
+  Future<Database> get database => _opening ??= _initDatabase().catchError(
+        (Object error, StackTrace stack) {
+          _opening = null;
+          Error.throwWithStackTrace(error, stack);
+        },
+      );
 
   Future<Database> _initDatabase() async {
-    final path = join(await getDatabasesPath(), 'money_tracker.db');
-
+    final path = _path ?? join(await getDatabasesPath(), 'money_tracker.db');
     return openDatabase(
       path,
-      version: 2,
+      version: 3,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
@@ -36,11 +36,24 @@ class DatabaseHelper {
     await db.execute('''
       CREATE TABLE transactions (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
+        uuid TEXT NOT NULL UNIQUE,
         title TEXT,
         amount REAL,
         date TEXT,
         type TEXT,
         category TEXT NOT NULL DEFAULT '$_defaultCategory'
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE restore_snapshot (
+        uuid TEXT PRIMARY KEY,
+        payload TEXT NOT NULL
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE restore_metadata (
+        slot INTEGER PRIMARY KEY CHECK (slot = 1),
+        metadata TEXT NOT NULL
       )
     ''');
   }
@@ -60,6 +73,21 @@ class DatabaseHelper {
         [_defaultCategory],
       );
     }
+    if (oldVersion < 3) {
+      // sqflite wraps the entire upgrade in a single transaction.
+      await db.execute('ALTER TABLE transactions RENAME TO transactions_v2');
+      await _onCreate(db, newVersion);
+      final batch = db.batch();
+      for (final row in await db.query('transactions_v2')) {
+        batch.insert('transactions', {
+          ...row,
+          'category': row['category'] ?? _defaultCategory,
+          'uuid': const Uuid().v4(),
+        });
+      }
+      await batch.commit(noResult: true);
+      await db.execute('DROP TABLE transactions_v2');
+    }
   }
 
   Future<bool> _hasColumn(
@@ -70,14 +98,17 @@ class DatabaseHelper {
 
   Future<int> insertTransaction(mymodel.Transaction transaction) async {
     final db = await database;
-    return db.insert('transactions', transaction.toMap());
+    return db.insert('transactions', {
+      ...transaction.toMap(),
+      'uuid': transaction.uuid ?? const Uuid().v4(),
+    });
   }
 
   Future<int> updateTransaction(mymodel.Transaction transaction) async {
     final db = await database;
     return db.update(
       'transactions',
-      transaction.toMap(),
+      transaction.toMap()..remove('uuid'),
       where: 'id = ?',
       whereArgs: [transaction.id],
     );
@@ -108,15 +139,10 @@ class DatabaseHelper {
     DateTime end,
   ) async {
     final db = await database;
-    final startIso = DateTime(start.year, start.month, start.day, 0, 0, 0)
-        .toIso8601String();
-    final endIso = DateTime(end.year, end.month, end.day, 23, 59, 59, 999)
-        .toIso8601String();
-
     final maps = await db.query(
       'transactions',
-      where: 'date >= ? AND date <= ?',
-      whereArgs: [startIso, endIso],
+      where: _range,
+      whereArgs: _rangeArgs(start, end),
       orderBy: 'date DESC',
     );
 
@@ -126,9 +152,28 @@ class DatabaseHelper {
     );
   }
 
+  static const _range = 'date >= ? AND date < ?';
+  static List<String> _rangeArgs(DateTime start, DateTime end) => [
+        DateTime(start.year, start.month, start.day).toIso8601String(),
+        DateTime(end.year, end.month, end.day + 1).toIso8601String(),
+      ];
+
+  Future<int> countTransactions(
+      ({DateTime start, DateTime end})? bounds) async {
+    final db = await database;
+    final rows = await db.query(
+      'transactions',
+      columns: ['COUNT(*)'],
+      where: bounds == null ? null : _range,
+      whereArgs: bounds == null ? null : _rangeArgs(bounds.start, bounds.end),
+    );
+    return Sqflite.firstIntValue(rows) ?? 0;
+  }
+
   Future<List<int>> getYearsWithData() async {
     final db = await database;
-    final maps = await db.query('transactions', columns: ['date']);
+    final maps = await db
+        .rawQuery("SELECT DISTINCT substr(date,1,4) AS year FROM transactions");
     final currentYear = DateTime.now().year;
     if (maps.isEmpty) {
       return [currentYear];
@@ -136,71 +181,11 @@ class DatabaseHelper {
 
     final years = <int>{currentYear};
     for (final map in maps) {
-      final dateStr = map['date'] as String?;
-      if (dateStr != null) {
-        final parsed = DateTime.tryParse(dateStr);
-        if (parsed != null) {
-          years.add(parsed.year);
-        }
-      }
+      final year = int.tryParse(map['year'] as String? ?? '');
+      if (year != null) years.add(year);
     }
 
     final sorted = years.toList()..sort();
     return sorted;
-  }
-
-  Future<({int inserted, int skipped, int total})> insertTransactionsBatch(
-    List<mymodel.Transaction> transactions, {
-    bool replaceAll = false,
-  }) async {
-    final db = await database;
-
-    return await db.transaction((txn) async {
-      if (replaceAll) {
-        await txn.delete('transactions');
-      }
-
-      final existingSignatures = <String>{};
-      if (!replaceAll) {
-        final existing = await txn.query('transactions');
-        for (final map in existing) {
-          final tx = mymodel.Transaction.fromMap(map);
-          existingSignatures.add(_signature(tx));
-        }
-      }
-
-      int inserted = 0;
-      int skipped = 0;
-      final batch = txn.batch();
-
-      for (final tx in transactions) {
-        final sig = _signature(tx);
-        if (!replaceAll && existingSignatures.contains(sig)) {
-          skipped++;
-          continue;
-        }
-
-        existingSignatures.add(sig);
-        batch.insert('transactions', {
-          'title': tx.title,
-          'amount': tx.amount,
-          'date': tx.date.toIso8601String(),
-          'type': tx.type,
-          'category': tx.category,
-        });
-        inserted++;
-      }
-
-      await batch.commit(noResult: true);
-      return (
-        inserted: inserted,
-        skipped: skipped,
-        total: transactions.length,
-      );
-    });
-  }
-
-  static String _signature(mymodel.Transaction tx) {
-    return '${tx.title.trim()}|${tx.amount}|${tx.date.toIso8601String()}|${tx.type}|${tx.category}';
   }
 }
