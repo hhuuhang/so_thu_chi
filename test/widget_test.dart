@@ -27,10 +27,29 @@ void main() {
       expect(find.byType(TextField), findsNWidgets(2));
       expect(find.text('Danh mục'), findsOneWidget);
 
+      final expenseTab = find
+          .ancestor(
+            of: find.byIcon(Icons.arrow_downward_rounded),
+            matching: find.byWidgetPredicate((widget) =>
+                widget is Semantics && widget.properties.selected != null),
+          )
+          .first;
+      final incomeTab = find
+          .ancestor(
+            of: find.byIcon(Icons.arrow_upward_rounded),
+            matching: find.byWidgetPredicate((widget) =>
+                widget is Semantics && widget.properties.selected != null),
+          )
+          .first;
+      expect(tester.widget<Semantics>(expenseTab).properties.selected, isTrue);
+      expect(tester.widget<Semantics>(incomeTab).properties.selected, isFalse);
+
       await tester.tap(find.text('Tiền thu'));
       await tester.pump();
 
       expect(find.text('Khác'), findsOneWidget);
+      expect(tester.widget<Semantics>(expenseTab).properties.selected, isFalse);
+      expect(tester.widget<Semantics>(incomeTab).properties.selected, isTrue);
     },
   );
 }

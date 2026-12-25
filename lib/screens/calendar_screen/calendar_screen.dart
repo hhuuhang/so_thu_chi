@@ -310,7 +310,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Icon(
-                isIncome ? Icons.arrow_downward_rounded : Icons.arrow_upward_rounded,
+                isIncome ? Icons.arrow_upward_rounded : Icons.arrow_downward_rounded,
                 color: amountColor,
                 size: 20,
               ),

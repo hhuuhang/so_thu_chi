@@ -54,25 +54,66 @@ class InputScreen extends StatelessWidget {
   ) {
     final colors = Theme.of(context).colorScheme;
     final isSelected = controller.currentType == type;
+    final accentColor = type == TransactionType.expense
+        ? colors.inputExpenseTabBg
+        : colors.inputIncomeTabBg;
 
-    return GestureDetector(
-      onTap: () => controller.setCurrentType(type),
-      child: Container(
-        alignment: Alignment.center,
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+    return Semantics(
+      selected: isSelected,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOutCubic,
         decoration: BoxDecoration(
-          color: isSelected ? colors.inputTabSelectedBg : Colors.transparent,
-          borderRadius: BorderRadius.circular(15),
-          border: Border.all(color: colors.inputTabBorder),
+          color: isSelected ? accentColor : Colors.transparent,
+          borderRadius: BorderRadius.circular(12),
+          boxShadow: isSelected
+              ? [
+                  BoxShadow(
+                    color: accentColor.withValues(alpha: 0.2),
+                    blurRadius: 6,
+                    offset: const Offset(0, 2),
+                  ),
+                ]
+              : null,
         ),
-        child: Text(
-          label,
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            color: isSelected
-                ? colors.inputTabSelectedText
-                : colors.inputTabUnselectedText,
-            fontWeight: FontWeight.bold,
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: BorderRadius.circular(12),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () => controller.setCurrentType(type),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    type == TransactionType.expense
+                        ? Icons.arrow_downward_rounded
+                        : Icons.arrow_upward_rounded,
+                    size: 18,
+                    color: isSelected
+                        ? colors.inputTabSelectedText
+                        : colors.inputTabUnselectedText,
+                  ),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      label,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: isSelected
+                            ? colors.inputTabSelectedText
+                            : colors.inputTabUnselectedText,
+                        fontSize: 15,
+                        fontWeight:
+                            isSelected ? FontWeight.w700 : FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ),
         ),
       ),
@@ -113,8 +154,7 @@ class InputScreen extends StatelessWidget {
                   : colors.inputCategoryBg,
               borderRadius: BorderRadius.circular(10),
               border: Border.all(
-                color:
-                    isSelected ? categoryColor : colors.inputCategoryBorder,
+                color: isSelected ? categoryColor : colors.inputCategoryBorder,
                 width: isSelected ? 2 : 1,
               ),
             ),
@@ -159,7 +199,7 @@ class InputScreen extends StatelessWidget {
 
         return Scaffold(
           appBar: AppBar(
-            toolbarHeight: 60,
+            toolbarHeight: 72,
             automaticallyImplyLeading: false,
             leading: controller.isEditMode
                 ? IconButton(
@@ -173,7 +213,8 @@ class InputScreen extends StatelessWidget {
             title: Container(
               padding: const EdgeInsets.all(4),
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(20),
+                color: colors.inputTabTrackBg,
+                borderRadius: BorderRadius.circular(16),
               ),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -186,7 +227,7 @@ class InputScreen extends StatelessWidget {
                       'Tiền chi',
                     ),
                   ),
-                  const SizedBox(width: 10),
+                  const SizedBox(width: 4),
                   Expanded(
                     child: _buildTypeTab(
                       context,
@@ -323,16 +364,17 @@ class InputScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 10),
                 _buildCategoryGrid(context, controller),
-                const SizedBox(height: 40),
-                Center(
-                  child: ElevatedButton(
+                const SizedBox(height: 28),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton.icon(
                     style: ButtonStyle(
                       minimumSize: WidgetStateProperty.all(
-                        const Size(200, 50),
+                        const Size(0, 52),
                       ),
                       shape: WidgetStateProperty.all(
                         RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(25),
+                          borderRadius: BorderRadius.circular(16),
                         ),
                       ),
                       backgroundColor:
@@ -344,13 +386,15 @@ class InputScreen extends StatelessWidget {
                       }),
                       foregroundColor:
                           WidgetStateProperty.all(colors.confirmButtonText),
-                      elevation: WidgetStateProperty.all(4),
-                      shadowColor: WidgetStateProperty.all(
-                        colors.confirmButtonBg.withValues(alpha: 0.4),
-                      ),
+                      elevation: WidgetStateProperty.all(0),
+                      surfaceTintColor:
+                          WidgetStateProperty.all(Colors.transparent),
+                      overlayColor: WidgetStateProperty.all(
+                          colors.confirmButtonText.withValues(alpha: 0.08)),
                     ),
                     onPressed: () => controller.addTransaction(context),
-                    child: Text(
+                    icon: const Icon(Icons.check_rounded, size: 20),
+                    label: Text(
                       controller.isEditMode ? 'Cập nhật' : 'Hoàn thành',
                       style: const TextStyle(
                           fontWeight: FontWeight.bold, fontSize: 16),

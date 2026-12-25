@@ -70,6 +70,32 @@ void main() {
         expect(find.byType(CalendarScreen), findsOneWidget);
         expect(find.text('Chi tiết tháng 04/2026'), findsOneWidget);
         expect(find.text('Ăn uống'), findsOneWidget);
+        final expenseCard = find
+            .ancestor(
+              of: find.text('Ăn uống'),
+              matching: find.byType(GestureDetector),
+            )
+            .first;
+        final incomeCard = find
+            .ancestor(
+              of: find.text('Thưởng'),
+              matching: find.byType(GestureDetector),
+            )
+            .first;
+        expect(
+          find.descendant(
+            of: expenseCard,
+            matching: find.byIcon(Icons.arrow_downward_rounded),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: incomeCard,
+            matching: find.byIcon(Icons.arrow_upward_rounded),
+          ),
+          findsOneWidget,
+        );
         expect(tester.takeException(), isNull, reason: 'screen size $size');
       }
     },

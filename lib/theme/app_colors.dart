@@ -16,14 +16,12 @@ extension AppColors on ColorScheme {
       ? Colors.white.withValues(alpha: 0.12)
       : Colors.grey.shade200;
 
-  Color get elevatedCardBg => brightness == Brightness.dark
-      ? const Color(0xFF2C2C2E)
-      : Colors.white;
+  Color get elevatedCardBg =>
+      brightness == Brightness.dark ? const Color(0xFF2C2C2E) : Colors.white;
 
   // ── Text ─────────────────────────────────────────────────────
-  Color get textPrimary => brightness == Brightness.dark
-      ? Colors.white
-      : const Color(0xFF1C1C1E);
+  Color get textPrimary =>
+      brightness == Brightness.dark ? Colors.white : const Color(0xFF1C1C1E);
 
   Color get textSecondary => brightness == Brightness.dark
       ? Colors.grey.shade400
@@ -47,18 +45,16 @@ extension AppColors on ColorScheme {
       ? Colors.green.shade400
       : Colors.green.shade600;
 
-  Color get expenseColor => brightness == Brightness.dark
-      ? Colors.red.shade300
-      : Colors.red.shade500;
+  Color get expenseColor =>
+      brightness == Brightness.dark ? Colors.red.shade300 : Colors.red.shade500;
 
   Color get incomeAccent => brightness == Brightness.dark
       ? Colors.lightBlue.shade300
       : Colors.blue.shade600;
 
   // ── Interactive elements ─────────────────────────────────────
-  Color get chipSelectedBg => brightness == Brightness.dark
-      ? Colors.grey.shade600
-      : primary;
+  Color get chipSelectedBg =>
+      brightness == Brightness.dark ? Colors.grey.shade600 : primary;
 
   Color get chipSelectedText => Colors.white;
 
@@ -120,13 +116,11 @@ extension AppColors on ColorScheme {
       ? const Color(0xFF1A1A1A)
       : const Color(0xFFF0F0F2);
 
-  Color get numpadButtonBg => brightness == Brightness.dark
-      ? Colors.grey.shade800
-      : Colors.white;
+  Color get numpadButtonBg =>
+      brightness == Brightness.dark ? Colors.grey.shade800 : Colors.white;
 
-  Color get numpadTextColor => brightness == Brightness.dark
-      ? Colors.white
-      : const Color(0xFF1C1C1E);
+  Color get numpadTextColor =>
+      brightness == Brightness.dark ? Colors.white : const Color(0xFF1C1C1E);
 
   Color get numpadDoneBg => brightness == Brightness.dark
       ? const Color(0xFF2C2C2E)
@@ -145,9 +139,8 @@ extension AppColors on ColorScheme {
       : Colors.grey.shade500;
 
   // ── Toast ────────────────────────────────────────────────────
-  Color get toastBg => brightness == Brightness.dark
-      ? const Color(0xFF1E1E1E)
-      : Colors.white;
+  Color get toastBg =>
+      brightness == Brightness.dark ? const Color(0xFF1E1E1E) : Colors.white;
 
   Color get toastBorder => brightness == Brightness.dark
       ? Colors.white.withValues(alpha: 0.10)
@@ -158,21 +151,21 @@ extension AppColors on ColorScheme {
       : Colors.grey.shade600;
 
   // ── Input screen specific ────────────────────────────────────
-  Color get inputTabSelectedBg => brightness == Brightness.dark
-      ? Colors.white
-      : primary;
+  Color get inputTabTrackBg => brightness == Brightness.dark
+      ? const Color(0xFF242426)
+      : const Color(0xFFEAEAEE);
 
-  Color get inputTabSelectedText => brightness == Brightness.dark
-      ? Colors.black
-      : Colors.white;
+  Color get inputExpenseTabBg => const Color(0xFFB93838);
 
-  Color get inputTabUnselectedText => brightness == Brightness.dark
-      ? Colors.white
-      : Colors.grey.shade600;
+  Color get inputIncomeTabBg => const Color(0xFF187446);
 
-  Color get inputTabBorder => brightness == Brightness.dark
-      ? Colors.white
-      : primary;
+  Color get inputTabSelectedText => Colors.white;
+
+  Color get inputTabUnselectedText =>
+      brightness == Brightness.dark ? Colors.white : Colors.grey.shade600;
+
+  Color get inputTabBorder =>
+      brightness == Brightness.dark ? Colors.white : primary;
 
   Color get inputCategoryBg => brightness == Brightness.dark
       ? const Color(0xFF1A1A1A)
@@ -183,18 +176,16 @@ extension AppColors on ColorScheme {
       : Colors.grey.shade300;
 
   // ── Bottom sheet / modal ─────────────────────────────────────
-  Color get bottomSheetBg => brightness == Brightness.dark
-      ? Colors.grey.shade900
-      : Colors.white;
+  Color get bottomSheetBg =>
+      brightness == Brightness.dark ? Colors.grey.shade900 : Colors.white;
 
   Color get bottomSheetHandle => brightness == Brightness.dark
       ? Colors.white.withValues(alpha: 0.16)
       : Colors.grey.shade300;
 
   // ── Settings ─────────────────────────────────────────────────
-  Color get settingsTileBg => brightness == Brightness.dark
-      ? const Color(0xFF2C2C2E)
-      : Colors.white;
+  Color get settingsTileBg =>
+      brightness == Brightness.dark ? const Color(0xFF2C2C2E) : Colors.white;
 
   Color get settingsSectionTitle => brightness == Brightness.dark
       ? Colors.grey.shade400
@@ -206,12 +197,13 @@ extension AppColors on ColorScheme {
 
   // ── Confirm Button ───────────────────────────────────────────
   Color get confirmButtonBg => brightness == Brightness.dark
-      ? const Color(0xFF6366F1) // Modern Indigo
-      : const Color(0xFF5B67F1);
+      ? const Color(0xFFE5E5EA)
+      : const Color(0xFF27272A);
 
   Color get confirmButtonPressedBg => brightness == Brightness.dark
-      ? const Color(0xFF818CF8)
-      : const Color(0xFF4F46E5);
+      ? const Color(0xFFCCCCD2)
+      : const Color(0xFF3F3F46);
 
-  Color get confirmButtonText => Colors.white;
+  Color get confirmButtonText =>
+      brightness == Brightness.dark ? const Color(0xFF1C1C1E) : Colors.white;
 }
